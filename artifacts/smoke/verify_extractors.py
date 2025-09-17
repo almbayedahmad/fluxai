@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, r'C:\Users\almba\OneDrive\Desktop\FLUXAI_V2')
 
 from backend.extraction.extraction_readers import DocxContent, read_docx_bytes
-from backend.extraction.extraction_runner import _discover
+from backend.services.aggregator import _discover
 
 doc_path = r'C:\Users\almba\OneDrive\Desktop\FLUXAI_V2\docx.docx'
 if os.path.exists(doc_path):
@@ -70,3 +70,4 @@ open(
     'w',
     encoding='utf-8',
 ).write(json.dumps(report, ensure_ascii=False, indent=2))
+

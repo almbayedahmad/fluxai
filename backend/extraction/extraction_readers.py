@@ -4,7 +4,12 @@ from dataclasses import dataclass
 from typing import Any, Dict, Tuple, Union
 
 # حاول استيراد المنفّذ الرسمي، وإن فشل رجّع فاضي
-try:\n    from backend.services.aggregator import aggregate as _aggregate  # type: ignore\nexcept Exception:\n\n    def _aggregate(text: str):\n        return {}, {}
+try:
+    from backend.services.aggregator import aggregate as _aggregate  # type: ignore
+except Exception:
+
+    def _aggregate(text: str):
+        return {}, {}
 
 
 # قارئ DOCX (اختياري)
@@ -186,4 +191,5 @@ def aggregate(content: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
 
 
 __all__ = ["DocxContent", "read_docx", "read_docx_bytes", "read_text", "aggregate"]
+
 
