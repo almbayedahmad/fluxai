@@ -1,0 +1,1 @@
+PREFERRED = ["span_dates" "span_money" "span_parties" "span_subject" "span_kuendigung" "span_labelvalue" "span_numbers" "span_payment"

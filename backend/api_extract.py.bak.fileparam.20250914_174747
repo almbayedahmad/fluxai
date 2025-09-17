@@ -1,0 +1,116 @@
+﻿# -*- coding: utf-8 -*-
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+from typing import Optional, Dict
+import tempfile, os, re, shutil, subprocess
+
+app = FastAPI()
+
+class AnalysisOut(BaseModel):
+    fields: Dict
+    ai_analysis: Optional[Dict] = None
+
+@app.get("/healthz", response_class=PlainTextResponse)
+def healthz(): return "ok"
+
+# ---------- Extractors ----------
+def _have(cmd:str)->bool:
+    return shutil.which(cmd) is not None
+
+def extract_text_pdf(path:str)->str:
+    # PyMuPDF
+    try:
+        import fitz  # type: ignore
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PyMuPDF not available: {e}")
+    doc = fitz.open(path)
+    out=[]
+    for page in doc:
+        t = page.get_text("text")
+        if t.strip():
+            out.append(t)
+        else:
+            # OCR للصفحات الصورية لو تيسيراكت متوفر
+            if _have("tesseract"):
+                pm = page.get_pixmap(dpi=200)
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as imgf:
+                    pm.save(imgf.name)
+                    o = subprocess.run(["tesseract", imgf.name, "stdout", "-l", "deu+eng"],
+                                       capture_output=True, text=True)
+                try: os.unlink(imgf.name)
+                except: pass
+                out.append(o.stdout)
+    return "\n".join(out)
+
+def extract_text_docx(path:str)->str:
+    import docx  # python-docx
+    d = docx.Document(path)
+    return "\n".join(p.text for p in d.paragraphs)
+
+def extract_text_doc(path:str)->str:
+    # .doc القديم: جرّب LibreOffice إن وُجد، وإلا نرفض
+    soffice = shutil.which("soffice") or shutil.which("soffice.exe")
+    if not soffice:
+        raise HTTPException(status_code=415, detail="Old .doc requires LibreOffice (soffice) for conversion.")
+    out_dir = tempfile.mkdtemp()
+    subprocess.run([soffice, "--headless", "--convert-to", "docx", "--outdir", out_dir, path], check=True)
+    new_path = os.path.join(out_dir, os.path.basename(path) + ".docx") \
+               if not os.path.exists(os.path.splitext(path)[0] + ".docx") \
+               else os.path.splitext(path)[0] + ".docx"
+    if not os.path.exists(new_path):
+        # أحيانًا ليبرأوفيس يسمي الملف بنفس الاسم مع امتداد docx
+        new_path = os.path.join(out_dir, os.path.splitext(os.path.basename(path))[0] + ".docx")
+    return extract_text_docx(new_path)
+
+def extract_text_image(path:str)->str:
+    # OCR للصور: يحتاج tesseract.exe
+    if not _have("tesseract"):
+        raise HTTPException(status_code=415, detail="OCR requires Tesseract on PATH.")
+    o = subprocess.run(["tesseract", path, "stdout", "-l", "deu+eng"], capture_output=True, text=True)
+    return o.stdout
+
+# ---------- Parsing rules (أمثلة عملية) ----------
+RE_TOTAL = re.compile(r"(gesamtvertragswert|total(?:\s*\w*)?value)[^\d]*(\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?|\d+(?:[.]\d+)?)[\s]*(eur|euro|€)", re.I)
+RE_START = re.compile(r"(vertragsbeginn|start(?:datum)?)\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2})", re.I)
+RE_END   = re.compile(r"(vertragsende|end(?:datum)?)\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2})", re.I)
+RE_TITLE = re.compile(r"(?:vertrag|agreement|contract)\s*[:\-]?\s*(.+)", re.I)
+RE_CLIENT= re.compile(r"(?:auftragnehmer|auftraggeber|contractor|client)\s*[:\-]?\s*(.+)", re.I)
+
+def parse_fields(text:str)->Dict:
+    def _g(m): return m.group(2) if m and m.lastindex and m.lastindex>=2 else (m.group(1) if m else None)
+    fields = {
+        "Vertragsbezeichnung": (RE_TITLE.search(text).group(1) if RE_TITLE.search(text) else None),
+        "Vertragsbeginn": _g(RE_START.search(text)),
+        "Vertragsende":   _g(RE_END.search(text)),
+        "Vertragspartner": (RE_CLIENT.search(text).group(1).strip() if RE_CLIENT.search(text) else None),
+        "Kosten": {"gesamt_raw": _g(RE_TOTAL.search(text)), "pa_eur": None, "pm_eur": None}
+    }
+    # تقييم بسيط للمخاطر: غياب تواريخ/عنوان
+    miss = sum(1 for k in ("Vertragsbezeichnung","Vertragsbeginn","Vertragsende") if not fields.get(k))
+    risiko = "hoch" if miss>=2 else ("mittel" if miss==1 else "niedrig")
+    return fields | {"Risiko": risiko}
+
+@app.post("/v1/extract", response_model=AnalysisOut)
+async def extract(file: UploadFile = File(...)):
+    name = (file.filename or "").lower()
+    suf = os.path.splitext(name)[1]\n    print(f"/v1/extract recv: {name} {suf}")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suf) as tmp:
+        tmp.write(await file.read())
+        path = tmp.name
+
+    if suf in (".pdf",):
+        text = extract_text_pdf(path)
+    elif suf in (".docx",):
+        text = extract_text_docx(path)
+    elif suf in (".doc",):
+        text = extract_text_doc(path)
+    elif suf in (".png",".jpg",".jpeg"):
+        text = extract_text_image(path)
+    else:
+        raise HTTPException(status_code=415, detail=f"Unsupported type: {suf}")
+
+    fields = parse_fields(text)
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": text[:2000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)
+

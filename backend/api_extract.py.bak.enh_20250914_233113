@@ -1,0 +1,224 @@
+﻿# -*- coding: utf-8 -*-
+from fastapi import FastAPI, UploadFile, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+from typing import Optional, Dict, Any
+from datetime import datetime
+import tempfile, os, re, shutil, subprocess
+
+app = FastAPI()
+
+class AnalysisOut(BaseModel):
+    fields: Dict[str, Any]
+    ai_analysis: Optional[Dict[str, Any]] = None
+
+@app.get("/healthz", response_class=PlainTextResponse)
+def healthz(): return "ok"
+
+@app.get("/_whoami")
+def whoami(): return {"app":"api_extract","version":"v1","port":8020}
+
+# -------- helpers --------
+def _have(cmd:str)->bool: return shutil.which(cmd) is not None
+
+def parse_date(s: Optional[str]) -> Optional[str]:
+    if not s: return None
+    s = s.strip()
+    for fmt in ("%d.%m.%Y","%d.%m.%y","%Y-%m-%d","%d/%m/%Y","%d/%m/%y"):
+        try: return datetime.strptime(s, fmt).date().isoformat()
+        except: pass
+    return None
+
+def months_between(a: Optional[str], b: Optional[str]) -> Optional[int]:
+    if not a or not b: return None
+    try:
+        y1,m1,_=map(int,a.split("-")); y2,m2,_=map(int,b.split("-"))
+        return (y2-y1)*12+(m2-m1)+1
+    except: return None
+
+def euro_to_float(raw: Optional[str]) -> Optional[float]:
+    if not raw: return None
+    x = raw.replace("\u00A0"," ").replace(" ","").replace(".","").replace(",",".")
+    try: return float(x)
+    except: return None
+
+def clean_party(s: Optional[str]) -> Dict[str, Optional[str]]:
+    if not s: return {"name":None,"address":None}
+    t = re.sub(r'[\"“”\']',"",s)
+    t = re.sub(r"\b(im\s+folgenden|im\s+weiteren|nachfolgend|im\s+folg\.)\b.*$", "", t, flags=re.I)
+    lines = [ln.strip(" \t-•") for ln in t.splitlines() if ln.strip()]
+    name = lines[0] if lines else None
+    addr = "\n".join(lines[1:]) if len(lines)>1 else None
+    return {"name":name,"address":addr}
+
+# -------- extractors --------
+def extract_text_pdf(path:str)->str:
+    try: import fitz
+    except Exception as e: raise HTTPException(500,f"PyMuPDF not available: {e}")
+    out=[]
+    with fitz.open(path) as doc:
+        for p in doc:
+            t = p.get_text("text")
+            if t and t.strip(): out.append(t)
+            else:
+                if _have("tesseract"):
+                    pm = p.get_pixmap(dpi=200)
+                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as imgf:
+                        pm.save(imgf.name)
+                        o = subprocess.run(["tesseract",imgf.name,"stdout","-l","deu+eng"],capture_output=True,text=True)
+                    try: os.unlink(imgf.name)
+                    except: pass
+                    out.append(o.stdout)
+    return "\n".join(out)
+
+def extract_text_docx(path:str)->str:
+    import docx
+    d = docx.Document(path)
+    return "\n".join(p.text for p in d.paragraphs)
+
+def extract_text_doc(path:str)->str:
+    soffice = shutil.which("soffice") or shutil.which("soffice.exe")
+    if not soffice: raise HTTPException(415,"Old .doc requires LibreOffice (soffice).")
+    out_dir = tempfile.mkdtemp()
+    subprocess.run([soffice,"--headless","--convert-to","docx","--outdir",out_dir,path], check=True)
+    newp = os.path.join(out_dir, os.path.splitext(os.path.basename(path))[0]+".docx")
+    if not os.path.exists(newp):
+        alt = os.path.splitext(path)[0]+".docx"
+        if os.path.exists(alt): newp = alt
+    if not os.path.exists(newp): raise HTTPException(500,"DOC to DOCX conversion failed.")
+    return extract_text_docx(newp)
+
+def extract_text_image(path:str)->str:
+    if not _have("tesseract"): raise HTTPException(415,"OCR requires Tesseract.")
+    o = subprocess.run(["tesseract",path,"stdout","-l","deu+eng"],capture_output=True,text=True)
+    return o.stdout
+
+# -------- regex rules --------
+DATE = r"(\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2})"
+
+RE_TITLE   = re.compile(r"(?:^|[\s])([A-ZÄÖÜ][\w\s\-]{0,80}?(?:vertrag|agreement|contract)\b.*)$", re.I|re.M)
+RE_ZWISCHEN= re.compile(r"\bzwischen\s+(?P<a>.+?)\s+und\s+(?P<b>.+?)(?:[\.\r\n]|$)", re.I|re.S)
+
+# تواريخ مُسمّاة
+RE_START_LBL = re.compile(r"(vertragsbeginn|start(?:datum)?)\s*[:\-]?\s*"+DATE, re.I)
+RE_END_LBL   = re.compile(r"(vertragsende|end(?:datum)?)\s*[:\-]?\s*"+DATE, re.I)
+
+# تواريخ ضمن جمل
+RE_RANGE     = re.compile(rf"\b(?:von|ab)\s*{DATE}\s*(?:bis|–|-|—)\s*{DATE}\b", re.I)
+RE_START_V   = re.compile(rf"\b(?:tritt|beginnt|startet)\s*(?:am|zum)?\s*{DATE}\s*(?:in\s+kraft)?", re.I)
+RE_END_V     = re.compile(rf"\b(?:endet|läuft\s*aus|bis)\s*(?:am|zum)?\s*{DATE}", re.I)
+
+# قيم مالية
+RE_TOTAL_LBL = re.compile(r"(gesamtvertragswert|gesamt(?:kosten|preis)|total(?:\s*\w*)?value)\s*[:\-]?\s*(\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?|\d+(?:\.\d+)?)[\s]*(?:eur|euro|€)?", re.I)
+RE_VERG_BETR = re.compile(r"(?:vergütung|honorar|pauschale|vertragssumme|betrag|preis)\s*(?:beträgt|ist|:)?\s*(\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?|\d+(?:\.\d+)?)[\s]*(?:eur|euro|€)?", re.I)
+RE_ANY_EUR   = re.compile(r"(\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?|\d+(?:\.\d+)?)[\s]*(?:eur|euro|€)", re.I)
+
+def first_nonempty_line(t: str) -> Optional[str]:
+    for ln in t.splitlines():
+        if ln.strip(): return ln.strip()
+    return None
+
+def parse_fields(text: str) -> Dict[str, Any]:
+    fields: Dict[str, Any] = {}
+
+    # --- العنوان ---
+    m = RE_TITLE.search(text)
+    title = m.group(1).strip() if m else None
+    if not title:
+        for ln in text.splitlines()[:12]:
+            if re.search(r"\b(vertrag\w*|agreement|contract)\b", ln, re.I):
+                title = ln.strip(); break
+    if not title: title = first_nonempty_line(text)
+    fields["Vertragsbezeichnung"] = title
+
+    # --- الأطراف ---
+    a=b=None
+    mz = RE_ZWISCHEN.search(text)
+    if mz: a = mz.group("a").strip(); b = mz.group("b").strip()
+    A = clean_party(a); B = clean_party(b)
+    fields["Auftraggeber"]       = A["name"]
+    fields["Auftraggeber_addr"]  = A["address"]
+    fields["Auftragnehmer"]      = B["name"]
+    fields["Auftragnehmer_addr"] = B["address"]
+
+    # --- التواريخ ---
+    start=end=None
+    ms = RE_START_LBL.search(text); me = RE_END_LBL.search(text)
+    if ms: start = parse_date(ms.group(2))
+    if me: end   = parse_date(me.group(2))
+    if not (start and end):
+        mr = RE_RANGE.search(text)
+        if mr:
+            start = start or parse_date(mr.group(1))
+            end   = end   or parse_date(mr.group(2))
+    if not start:
+        msv = RE_START_V.search(text)
+        if msv: start = parse_date(msv.group(1))
+    if not end:
+        mev = RE_END_V.search(text)
+        if mev: end = parse_date(mev.group(1))
+
+    dur = months_between(start, end)
+    fields["Vertragsbeginn"] = start
+    fields["Vertragsende"]   = end
+    fields["Vertragslaufzeit_monate"] = dur
+    # مرادفات للواجهة:
+    fields["Startdatum"] = start
+    fields["Enddatum"]   = end
+
+    # --- المال ---
+    total_raw=None; total_val=None
+    for pat in (RE_TOTAL_LBL, RE_VERG_BETR, RE_ANY_EUR):
+        mm = pat.search(text)
+        if mm:
+            total_raw = mm.group(2) if pat is RE_TOTAL_LBL else mm.group(1)
+            total_val = euro_to_float(total_raw)
+            if total_val: break
+    pm = round(total_val/dur, 2) if (total_val and dur and dur>0) else None
+    pa = round(pm*12, 2) if pm else None
+    fields["Kosten"] = {"gesamt_raw": total_raw, "gesamt_eur": total_val, "pm_eur": pm, "pa_eur": pa}
+    # مرادفات مباشرة للواجهة:
+    fields["Gesamtwert"]   = total_val
+    fields["Monatskosten"] = pm
+    fields["Jahreskosten"] = pa
+
+    # --- المخاطر ---
+    missing = sum(1 for k in ("Vertragsbezeichnung","Startdatum","Enddatum") if not fields.get(k))
+    fields["Risiko"] = "hoch" if missing>=2 else ("mittel" if missing==1 else "niedrig")
+    return fields
+
+# -------- endpoints --------
+@app.post("/v1/extract", response_model=AnalysisOut)
+async def extract(file: UploadFile):
+    name = (file.filename or "").lower()
+    suf  = os.path.splitext(name)[1]
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suf) as tmp:
+        tmp.write(await file.read()); path = tmp.name
+    if   suf==".pdf":  text = extract_text_pdf(path)
+    elif suf==".docx": text = extract_text_docx(path)
+    elif suf==".doc":  text = extract_text_doc(path)
+    elif suf in (".png",".jpg",".jpeg"): text = extract_text_image(path)
+    else: raise HTTPException(415, f"Unsupported type: {suf}")
+    fields = parse_fields(text)
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": text[:2000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)
+
+@app.post("/v1/extract_text", response_model=AnalysisOut)
+async def extract_text(request: Request):
+    raw = ""
+    try:
+        b = await request.json()
+        if isinstance(b, dict): raw = (b.get("text") or "").strip()
+    except: pass
+    if not raw:
+        try:
+            form = await request.form()
+            if form: raw = (form.get("text") or "").strip()
+        except: pass
+    if not raw:
+        try: raw = (await request.body()).decode("utf-8","ignore").strip()
+        except: raw=""
+    if not raw: return AnalysisOut(fields={}, ai_analysis={"note":"empty text"})
+    fields = parse_fields(raw)
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": raw[:2000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)

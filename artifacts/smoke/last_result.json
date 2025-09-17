@@ -1,0 +1,29 @@
+﻿{
+    "ok":  true,
+    "filename":  "demo_vertrag.docx",
+    "fields":  {
+                   "Vertragsnummer":  "123-ABC-2024",
+                   "Vertragspartner":  "Zugang zu den Geräten sicherstellen",
+                   "Vertragsgegenstand":  "Wartung von Defibrillatoren",
+                   "Vertragsbeginn":  "2024-01-01",
+                   "Vertragsende":  "2024-12-31",
+                   "Kündigungsfrist_raw":  "3 Monate zum Monatsende",
+                   "Verlängerung_raw":  "automatisch um 12 Monate",
+                   "Vertragslaufzeit":  "12 Monate",
+                   "Kosten":  {
+                                  "pa_eur":  12000.0,
+                                  "pm_eur":  1000.0,
+                                  "zusatz_eur":  0.0,
+                                  "zahlungsweise":  "monatlich"
+                              },
+                   "Leistungsumfang (jährlich)":  "Jährliche Wartung und Funktionsprüfung",
+                   "Pflichten des Kunden":  null,
+                   "Haftung":  "Nach AGB des Dienstleisters",
+                   "Kontakt":  "Max Mustermann, 069/123456",
+                   "Status":  "aktiv"
+               },
+    "debug":  {
+                  "paragraphs":  0,
+                  "tables":  1
+              }
+}

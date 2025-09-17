@@ -1,0 +1,44 @@
+﻿sequenceDiagram
+  autonumber
+  participant U  as User
+  participant UI as Streamlit UI
+  participant API as FastAPI Router (/v1/extract)
+  participant S  as Service: ContractExtractor
+  participant D  as DocxReader
+  participant P  as Preprocessor
+  participant R  as Rules Engine (now)
+  participant N  as Normalizer (JSON Schema)
+  participant X  as ExcelWriter (optional)
+
+  U->>UI: Paste text or upload DOCX
+  UI->>API: POST /v1/extract (text | multipart)
+  alt DOCX file
+    API->>D: read(docx) -> text
+    D-->>API: extracted text
+  else raw text
+    Note right of API: no need to read file
+  end
+
+  API->>S: extract(text)
+  S->>P: clean / tokenize / normalize
+  P-->>S: preprocessed text
+  S->>R: match patterns and lookups (Parties, Amounts, Dates)
+  R-->>S: candidates / draft tables
+  S->>N: map to schema (entities, tables)
+  N-->>S: unified JSON
+
+  opt Export Excel
+    S->>X: write_sheets(JSON)
+    X-->>S: file path / bytes (optional)
+  end
+
+  S-->>API: JSON (and/or file ref)
+  API-->>UI: 200 OK + results
+  UI-->>U: show entities & tables (DE locale)
+
+  alt invalid input
+    API-->>UI: 400 Bad Request (details)
+  else internal error
+    API-->>UI: 500 Internal Error (Correlation-ID)
+  end
+

@@ -1,0 +1,398 @@
+import datetime
+import os
+import re
+import time
+
+import requests
+import streamlit as st
+
+st.set_page_config(
+    page_title="Vertragsmanagementsystem — Wartungsvertrag anlegen",
+    page_icon="📑",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# -------- CSS (ثابت داخل سلسلة) --------
+st.markdown(
+    """
+<style>
+
+:root{
+  --navy:#0B2545; --blue:#1C6DD0; --cyan:#2EC4FF;
+  --bg:#F7FAFF; --bg2:#F3F9FF; --surface:#FFFFFF;
+  --text:#0B2545; --border:#D7E3FC; --focus:#93C5FD;
+}
+html, body, [data-testid="stAppViewContainer"]{ background: var(--bg); }
+section.main{ background: transparent; }
+.block-container{ padding-top: 1.4rem; }
+
+[data-testid="stSidebar"]{ background: var(--bg2); color:var(--text); }
+[data-testid="stSidebar"] a{ color:var(--navy)!important; }
+
+.hero{
+  margin: .2rem 0 1.2rem 0;
+  background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 50%, var(--cyan) 100%);
+  border-radius:20px; padding:26px; color:#fff;
+  box-shadow:0 10px 30px rgba(28,109,208,.18);
+}
+.hero h1,.hero h2,.hero p{ color:#fff; margin:0; }
+.hero p{ opacity:.95; margin-top:.35rem; }
+
+.card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:16px; padding:16px;
+  box-shadow:0 8px 24px rgba(12,74,110,.06);
+  margin-bottom: 1rem;
+}
+
+/* Inputs */
+.stTextInput > div > div > input,
+.stNumberInput input,
+[data-baseweb="select"] > div,
+.stTextArea textarea{
+  background:#FFFFFF !important;
+  border:1px solid var(--border)!important;
+  color:var(--text)!important;
+  border-radius:10px!important;
+  min-height: 44px;
+}
+.stTextInput > div > div > input:focus,
+.stTextArea textarea:focus,
+[data-baseweb="select"] > div:focus-within{
+  border-color: var(--focus)!important;
+  box-shadow: 0 0 0 3px rgba(147,197,253,.35)!important;
+  outline: none!important;
+}
+
+/* File uploader */
+[data-testid="stFileUploader"] > section{
+  background:#F1F7FF !important;
+  border:1px dashed #C7E0FF !important;
+  color:var(--text)!important;
+  border-radius:12px!important;
+}
+[data-testid="stFileUploader"] button{
+  background: linear-gradient(135deg, var(--blue), var(--cyan)) !important;
+  color:#fff !important; border:none !important; border-radius:10px !important;
+  font-weight:700 !important;
+  box-shadow:0 6px 14px rgba(28,109,208,.25) !important;
+}
+
+/* Buttons */
+.stButton>button{
+  background: linear-gradient(135deg, var(--blue), var(--cyan));
+  color:#fff; border:none; border-radius:10px; font-weight:700;
+  box-shadow:0 6px 14px rgba(28,109,208,.25);
+}
+.stButton>button:hover{ filter:brightness(.98); transform:translateY(-1px); transition:all .15s ease; }
+.stButton>button:disabled{ background:#BFD9FF!important; color:#fff!important; opacity:.85!important; }
+
+/* KPIs + Pills */
+.kpi{ font-size:.9rem; opacity:.85; margin-bottom:.25rem; color:var(--text); }
+.kpv{ font-size:1.1rem; font-weight:700; color:var(--text); }
+.pill-ok{background:#EAF7FF;border:1px solid #BFDBFE;color:#075985;border-radius:8px;padding:2px 8px;}
+.pill-warn{background:#FFF7ED;border:1px solid #FBD38D;color:#7C2D12;border-radius:8px;padding:2px 8px;}
+.pill-bad{background:#FEE2E2;border:1px solid #FCA5A5;color:#7F1D1D;border-radius:8px;padding:2px 8px;}
+
+/* Hide Streamlit chrome */
+#MainMenu {visibility:hidden;}
+header[data-testid="stHeader"] {display:none;}
+footer {visibility:hidden;}
+[data-testid="stToolbar"] {display:none !important;}
+/* Remove ghost inputs (no label) that created the two white bars under hero */
+input[aria-label=""], input[aria-label=" "], textarea[aria-label=""] { display:none !important; }
+div[data-testid="stTextInputRoot"]:has(input[aria-label=""]), 
+div[data-testid="stTextArea"]:has(textarea[aria-label=""]) { display:none !important; }
+/* Inputs: lighter borders + gentle focus */
+.stTextInput input, .stTextArea textarea, [data-baseweb="select"] > div {
+  border:1px solid #D7E3FC !important; box-shadow:none !important; background:#fff !important; border-radius:10px !important;
+}
+.stTextInput input:focus, .stTextArea textarea:focus, [data-baseweb="select"] > div:focus-within {
+  border-color:#93C5FD !important; box-shadow:0 0 0 3px rgba(147,197,253,.35) !important; outline:none !important;
+}
+</style>
+""",
+    unsafe_allow_html=True,
+)
+
+
+# -------- Helpers --------
+def get_default_api_url():
+    api = st.secrets.get("API_URL") if hasattr(st, "secrets") else None
+    return api or os.environ.get("API_URL") or "http://127.0.0.1:8020"
+
+
+def health_check(url: str, timeout=5):
+    try:
+        r = requests.get(url.rstrip("/") + "/healthz", timeout=timeout)
+        ok = r.ok and "ok" in (r.text or "").lower()
+        return ok, (r.text.strip() if r.text else "ok")
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+
+
+def post_extract(url: str, *, text: str = None, file=None, timeout=60):
+    ep = url.rstrip("/") + "/v1/extract"
+    if text is not None:
+        return requests.post(ep, data={"text": text}, timeout=timeout)
+    if file is not None:
+        files = {
+            "file": (
+                file.name,
+                file.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        }
+        return requests.post(ep, files=files, timeout=timeout)
+    raise ValueError("Es muss entweder 'text' oder 'file' übergeben werden.")
+
+
+def parse_date(s):
+    if not s:
+        return None
+    s = str(s).strip()
+    for f in ("%Y-%m-%d", "%d.%m.%Y", "%Y/%m/%d", "%d/%m/%Y"):
+        try:
+            return datetime.datetime.strptime(s, f).date()
+        except:
+            pass
+    m = re.search(r"\d{4}-\d{2}-\d{2}", s)
+    if m:
+        try:
+            return datetime.date.fromisoformat(m.group(0))
+        except:
+            pass
+    return None
+
+
+def months_between(a, b):
+    return ((b.year - a.year) * 12 + (b.month - a.month)) if (a and b) else None
+
+
+def euro(x):
+    try:
+        v = float(x)
+    except:
+        return None
+    return f"€{v:,.0f}"
+
+
+def safe_get(d, *path, default=None):
+    cur = d
+    for k in path:
+        if not isinstance(cur, dict):
+            return default
+        cur = cur.get(k)
+        if cur is None:
+            return default
+    return cur
+
+
+def derive_summary(fields):
+    start = parse_date(fields.get("Vertragsbeginn"))
+    ende = parse_date(fields.get("Vertragsende"))
+    lauf_mon = fields.get("Vertragslaufzeit")
+    if isinstance(lauf_mon, str) and lauf_mon.isdigit():
+        lauf_mon = int(lauf_mon)
+    if not lauf_mon:
+        lauf_mon = months_between(start, ende)
+    pa = safe_get(fields, "Kosten", "pa_eur")
+    pm = safe_get(fields, "Kosten", "pm_eur")
+    mon = pm if pm else (float(pa) / 12.0 if pa else None)
+    jah = pa if pa else (float(pm) * 12.0 if pm else None)
+    ges = (
+        (float(mon) * lauf_mon)
+        if (mon and lauf_mon)
+        else ((float(jah) * lauf_mon / 12.0) if (jah and lauf_mon) else None)
+    )
+    risiko = (
+        fields.get("Risiko") or fields.get("Risk") or ("hoch" if (not start or not ende) else "-")
+    )
+    return {
+        "start": start,
+        "ende": ende,
+        "lauf_mon": lauf_mon,
+        "monatskosten": mon,
+        "jahreskosten": jah,
+        "gesamtkosten": ges,
+        "risiko": risiko,
+    }
+
+
+# -------- Sidebar --------
+with st.sidebar:
+    st.markdown("### Vertragsmanagementsystem")
+    st.caption("ahmad.mbayed@gmail.com")
+    st.write("—")
+    st.markdown("**Startseite**")
+    st.markdown("**Analysen**")
+    st.markdown("**Organisationen**")
+    st.markdown("**Verträge**")
+    st.markdown("**Team einladen**")
+    st.markdown("**Systemdiagnose**")
+    st.write("—")
+    api_url = st.text_input("API URL", value=get_default_api_url())
+    c = st.columns([1, 1])
+    with c[0]:
+        if st.button("Verbindung testen"):
+            ok, msg = health_check(api_url)
+            st.success("Dienst erreichbar ✅") if ok else st.error(f"Nicht erreichbar ❌ — {msg}")
+    with c[1]:
+        st.button("Abmelden")
+
+# -------- Hero --------
+st.markdown(
+    '''
+<div class="hero">
+  <h2>Neuen Wartungsvertrag hinzufügen</h2>
+  <p>Laden Sie einen Vertrag hoch oder geben Sie die Informationen manuell ein</p>
+</div>
+''',
+    unsafe_allow_html=True,
+)
+
+# -------- Layout --------
+left, right = st.columns([1.05, 1.0], gap="large")
+
+with left:
+    st.markdown('<div class="card">', unsafe_allow_html=True)
+    st.markdown("#### Vertragsanalyse")
+    # Label مخفي لتفادي الشريط الأبيض
+    docx_file = st.file_uploader("DOCX-Datei", type=["docx"], label_visibility="collapsed")
+    st.caption("Unterstützte Formate: Word (.docx)")
+    analyze = st.button(
+        "Vertrag analysieren", type="primary", use_container_width=True, key="analyze_btn"
+    )
+
+    if "analysis" not in st.session_state:
+        st.session_state.analysis = None
+
+    if analyze:
+        if not docx_file:
+            st.error("Bitte eine DOCX-Datei auswählen.")
+        else:
+            with st.spinner("Analysiere…"):
+                try:
+                    t0 = time.time()
+                    r = post_extract(api_url, file=docx_file)
+                    dt = time.time() - t0
+                    if r.ok:
+                        data = r.json()
+                        fields = data.get("fields", {}) or {}
+                        summ = derive_summary(fields)
+                        st.session_state.analysis = {
+                            "raw": data,
+                            "fields": fields,
+                            "summary": summ,
+                            "dt": dt,
+                        }
+                        st.success("Analyse abgeschlossen")
+                    else:
+                        st.error(f"Fehler: HTTP {r.status_code}")
+                        st.code(r.text[:2000])
+                except Exception as e:
+                    st.error(f"Fehler: {type(e).__name__}: {e}")
+
+    if st.session_state.analysis:
+        fields = st.session_state.analysis["fields"]
+        summ = st.session_state.analysis["summary"]
+        st.markdown("---")
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.markdown('<div class="kpi">Gesamtwert</div>', unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="kpv">{euro(summ.get("gesamtkosten")) or "–"}</div>',
+                unsafe_allow_html=True,
+            )
+        with c2:
+            st.markdown('<div class="kpi">Laufzeit</div>', unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="kpv">{summ.get("lauf_mon") if summ.get("lauf_mon") else "–"} Monate</div>',
+                unsafe_allow_html=True,
+            )
+        with c3:
+            riz = (summ.get("risiko") or "").lower()
+            pill = "pill-bad" if "hoch" in riz else ("pill-warn" if "mittel" in riz else "pill-ok")
+            st.markdown('<div class="kpi">Risiko</div>', unsafe_allow_html=True)
+            st.markdown(
+                f'<span class="{pill}">{summ.get("risiko") or "–"}</span>', unsafe_allow_html=True
+            )
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+with right:
+    st.markdown('<div class="card">', unsafe_allow_html=True)
+    st.markdown("#### Vertragsinformationen")
+    fld = (st.session_state.analysis or {}).get("fields", {}) if st.session_state.analysis else {}
+    bezeichnung = st.text_input(
+        "Vertragsbezeichnung",
+        value=fld.get("Vertragsbezeichnung") or "Wartungsvertrag für Medizingeräte",
+    )
+    auftragnehmer = st.text_input(
+        "Auftragnehmer/Firma", value=fld.get("Auftragnehmer") or fld.get("Vertragspartner") or ""
+    )
+    vertragsart = st.selectbox(
+        "Vertragsart",
+        ["Medizingeräte-Wartung", "Software-Wartung", "Dienstleistungsvertrag"],
+        index=0,
+    )
+    organisation = st.selectbox(
+        "Organisation *", ["Organisation wählen", "Klinik A", "Klinik B", "MVZ C"], index=0
+    )
+    status = st.selectbox("Status", ["In Bearbeitung", "Entwurf", "Aktiv", "Archiviert"], index=0)
+    st.button("Vertrag speichern", type="primary", use_container_width=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
+# -------- Details --------
+st.markdown('<div class="card">', unsafe_allow_html=True)
+st.markdown("### Detaillierte Analyseergebnisse")
+
+
+def kv(label, value):
+    st.markdown(f"**{label}**")
+    st.write(value if (value not in [None, '']) else "–")
+
+
+fld = (st.session_state.analysis or {}).get("fields", {}) if st.session_state.analysis else {}
+summ = (st.session_state.analysis or {}).get("summary", {}) if st.session_state.analysis else {}
+colA, colB, colC = st.columns(3)
+with colA:
+    kv(
+        "Vertragsbezeichnung",
+        bezeichnung if 'bezeichnung' in locals() else (fld.get("Vertragsbezeichnung") or "–"),
+    )
+    kv(
+        "Auftragnehmer",
+        (
+            auftragnehmer
+            if 'auftragnehmer' in locals()
+            else (fld.get("Auftragnehmer") or fld.get("Vertragspartner") or "–")
+        ),
+    )
+    kv("Vertragsart", vertragsart if 'vertragsart' in locals() else "–")
+    kv("Startdatum", str(summ.get("start") or fld.get("Vertragsbeginn") or "–"))
+    kv("Gesamtwert (€)", euro(summ.get("gesamtkosten")) or "–")
+with colB:
+    kv("Enddatum", str(summ.get("ende") or fld.get("Vertragsende") or "–"))
+    kv("Laufzeit (Monate)", summ.get("lauf_mon") or fld.get("Vertragslaufzeit") or "–")
+    kv(
+        "Jahreskosten (€)",
+        euro(summ.get("jahreskosten")) or euro(safe_get(fld, "Kosten", "pa_eur")) or "–",
+    )
+    kv(
+        "Monatskosten (€)",
+        euro(summ.get("monatskosten")) or euro(safe_get(fld, "Kosten", "pm_eur")) or "–",
+    )
+    kv(
+        "Zahlungsbedingungen",
+        fld.get("Zahlungsweise") or safe_get(fld, "Kosten", "zahlungsweise") or "–",
+    )
+with colC:
+    kv("Kündigungsbedingungen", fld.get("Kündigungsfrist_raw") or fld.get("Kündigung") or "–")
+    kv("Wartungsumfang", fld.get("Wartung_Umfang") or fld.get("Wartungsumfang") or "–")
+    kv("Reaktionszeit", fld.get("Reaktionszeit") or "–")
+    kv("Verlängerungsbedingungen", fld.get("Verlängerung_raw") or fld.get("Verlängerung") or "–")
+    kv("Risiko", summ.get("risiko") or "–")
+st.markdown("</div>", unsafe_allow_html=True)

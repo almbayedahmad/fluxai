@@ -1,0 +1,7 @@
+﻿{
+  "theme": "neutral",
+  "fontFamily": "Segoe UI, Arial, sans-serif",
+  "sequence": { "actorFontFamily": "Segoe UI, Arial, sans-serif" },
+  "flowchart": { "fontFamily": "Segoe UI, Arial, sans-serif" },
+  "class": { "fontFamily": "Segoe UI, Arial, sans-serif" }
+}

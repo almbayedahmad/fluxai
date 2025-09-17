@@ -1,0 +1,199 @@
+﻿# -*- coding: utf-8 -*-
+from fastapi import FastAPI, UploadFile, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+from typing import Optional, Dict, Any
+from datetime import datetime
+import tempfile, os, re, shutil, subprocess
+
+app = FastAPI()
+
+class AnalysisOut(BaseModel):
+    fields: Dict[str, Any]
+    ai_analysis: Optional[Dict[str, Any]] = None
+
+@app.get("/healthz", response_class=PlainTextResponse)
+def healthz(): return "ok"
+
+@app.get("/_whoami")
+def whoami(): return {"app": "api_extract", "version": "v1", "port": 8020}
+
+# ---------- Helpers ----------
+def _have(cmd: str) -> bool:
+    return shutil.which(cmd) is not None
+
+def parse_date(s: Optional[str]) -> Optional[str]:
+    if not s: return None
+    s = s.strip()
+    for fmt in ("%d.%m.%Y","%d.%m.%y","%Y-%m-%d","%d/%m/%Y","%d/%m/%y"):
+        try: return datetime.strptime(s, fmt).date().isoformat()
+        except: pass
+    return None
+
+def months_between(a: Optional[str], b: Optional[str]) -> Optional[int]:
+    if not a or not b: return None
+    try:
+        y1,m1,_ = map(int, a.split("-")); y2,m2,_ = map(int, b.split("-"))
+        return (y2-y1)*12 + (m2-m1) + 1
+    except: return None
+
+def euro_to_float(raw: Optional[str]) -> Optional[float]:
+    if not raw: return None
+    x = raw.replace("\u00A0"," ").replace(" ","").replace(".","").replace(",",".")
+    try: return float(x)
+    except: return None
+
+def clean_party(s: Optional[str]) -> Dict[str, Optional[str]]:
+    """ينظّف خانة الطرف: يشيل 'im Folgenden ...' والاقتباسات ويستخرج الاسم + العنوان."""
+    if not s: return {"name": None, "address": None}
+    t = s
+    t = re.sub(r"[\"“”']", "", t)
+    t = re.sub(r"\b(im\s+folgenden|im\s+weiteren|nachfolgend|im\s+folg\.)\b.*$", "", t, flags=re.I)
+    lines = [ln.strip(" \t-•") for ln in t.splitlines() if ln.strip()]
+    name = lines[0] if lines else None
+    addr = "\n".join(lines[1:]) if len(lines) > 1 else None
+    return {"name": name, "address": addr}
+
+# ---------- Extractors ----------
+def extract_text_pdf(path: str) -> str:
+    try: import fitz  # PyMuPDF
+    except Exception as e: raise HTTPException(500, f"PyMuPDF not available: {e}")
+    out=[]
+    with fitz.open(path) as doc:
+        for page in doc:
+            t = page.get_text("text")
+            if t and t.strip(): out.append(t)
+            else:
+                if _have("tesseract"):
+                    pm = page.get_pixmap(dpi=200)
+                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as imgf:
+                        pm.save(imgf.name)
+                        o = subprocess.run(["tesseract", imgf.name, "stdout", "-l", "deu+eng"],
+                                           capture_output=True, text=True)
+                    try: os.unlink(imgf.name)
+                    except: pass
+                    out.append(o.stdout)
+    return "\n".join(out)
+
+def extract_text_docx(path: str) -> str:
+    import docx
+    d = docx.Document(path)
+    return "\n".join(p.text for p in d.paragraphs)
+
+def extract_text_doc(path: str) -> str:
+    soffice = shutil.which("soffice") or shutil.which("soffice.exe")
+    if not soffice: raise HTTPException(415, "Old .doc requires LibreOffice (soffice).")
+    out_dir = tempfile.mkdtemp()
+    subprocess.run([soffice,"--headless","--convert-to","docx","--outdir",out_dir,path], check=True)
+    newp = os.path.join(out_dir, os.path.splitext(os.path.basename(path))[0]+".docx")
+    if not os.path.exists(newp):
+        alt = os.path.splitext(path)[0]+".docx"
+        if os.path.exists(alt): newp = alt
+    if not os.path.exists(newp): raise HTTPException(500,"DOC to DOCX conversion failed.")
+    return extract_text_docx(newp)
+
+def extract_text_image(path: str) -> str:
+    if not _have("tesseract"): raise HTTPException(415,"OCR requires Tesseract.")
+    o = subprocess.run(["tesseract", path, "stdout", "-l", "deu+eng"], capture_output=True, text=True)
+    return o.stdout
+
+# ---------- Parsing rules ----------
+RE_TOTAL    = re.compile(r"(gesamtvertragswert|total(?:\s*\w*)?value)[^\d]*(\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?|\d+(?:[.]\d+)?)[\s]*(eur|euro|€)", re.I)
+RE_START    = re.compile(r"(vertragsbeginn|start(?:datum)?)\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2})", re.I)
+RE_END      = re.compile(r"(vertragsende|end(?:datum)?)\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2})", re.I)
+RE_TITLE    = re.compile(r"(?:^|[\s])([A-ZÄÖÜ][\w\s\-]{0,80}?(?:vertrag|agreement|contract)\b.*)$", re.I | re.M)
+RE_CLIENT   = re.compile(r"(?:auftragnehmer|auftraggeber|contractor|client)\s*[:\-]?\s*(.+)", re.I)
+RE_ZWISCHEN = re.compile(r"\bzwischen\s+(?P<a>.+?)\s+und\s+(?P<b>.+?)(?:[\.\r\n]|$)", re.I | re.S)
+
+def first_nonempty_line(t: str) -> Optional[str]:
+    for ln in t.splitlines():
+        if ln.strip(): return ln.strip()
+    return None
+
+def parse_fields(text: str) -> Dict[str, Any]:
+    fields: Dict[str, Any] = {}
+
+    # Title: فضّل سطر فيه كلمة "vertrag" ضمن أول 12 سطر
+    m = RE_TITLE.search(text)
+    title = m.group(1).strip() if m else None
+    if not title:
+        for ln in text.splitlines()[:12]:
+            if re.search(r"\b(vertrag\w*|agreement|contract)\b", ln, re.I):
+                title = ln.strip(); break
+    if not title:
+        title = first_nonempty_line(text)
+    fields["Vertragsbezeichnung"] = title
+
+    # Dates
+    ms = RE_START.search(text); me = RE_END.search(text)
+    start = parse_date(ms.group(2) if ms else None)
+    end   = parse_date(me.group(2) if me else None)
+    dur   = months_between(start, end)
+    fields["Vertragsbeginn"] = start
+    fields["Vertragsende"]   = end
+    fields["Vertragslaufzeit_monate"] = dur
+
+    # Parties
+    a=b=None
+    mz = RE_ZWISCHEN.search(text)
+    if mz:
+        a = mz.group("a").strip(); b = mz.group("b").strip()
+    mc = RE_CLIENT.search(text)
+    client_line = mc.group(1).strip() if mc else None
+
+    A = clean_party(a)
+    B = clean_party(b)
+    fields["Auftraggeber"]   = A["name"]
+    fields["Auftraggeber_addr"] = A["address"]
+    fields["Auftragnehmer"]  = B["name"]
+    fields["Auftragnehmer_addr"] = B["address"]
+    fields["Vertragspartner"] = client_line
+
+    # Money
+    mt = RE_TOTAL.search(text)
+    total_raw = mt.group(2).strip() if mt else None
+    total_val = euro_to_float(total_raw)
+    pm = round(total_val/dur, 2) if (total_val and dur and dur>0) else None
+    pa = round(pm*12, 2) if pm else None
+    fields["Kosten"] = {"gesamt_raw": total_raw, "gesamt_eur": total_val, "pm_eur": pm, "pa_eur": pa}
+
+    # Risk
+    missing = sum(1 for k in ("Vertragsbezeichnung","Vertragsbeginn","Vertragsende") if not fields.get(k))
+    fields["Risiko"] = "hoch" if missing>=2 else ("mittel" if missing==1 else "niedrig")
+    return fields
+
+# ---------- Endpoints ----------
+@app.post("/v1/extract", response_model=AnalysisOut)
+async def extract(file: UploadFile):
+    name = (file.filename or "").lower()
+    suf  = os.path.splitext(name)[1]
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suf) as tmp:
+        tmp.write(await file.read()); path = tmp.name
+    if   suf==".pdf":  text = extract_text_pdf(path)
+    elif suf==".docx": text = extract_text_docx(path)
+    elif suf==".doc":  text = extract_text_doc(path)
+    elif suf in (".png",".jpg",".jpeg"): text = extract_text_image(path)
+    else: raise HTTPException(415, f"Unsupported type: {suf}")
+    fields = parse_fields(text)
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": text[:2000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)
+
+@app.post("/v1/extract_text", response_model=AnalysisOut)
+async def extract_text(request: Request):
+    raw = ""
+    try:
+        body = await request.json()
+        if isinstance(body, dict): raw = (body.get("text") or "").strip()
+    except: pass
+    if not raw:
+        try:
+            form = await request.form()
+            if form: raw = (form.get("text") or "").strip()
+        except: pass
+    if not raw:
+        try: raw = (await request.body()).decode("utf-8","ignore").strip()
+        except: raw=""
+    if not raw: return AnalysisOut(fields={}, ai_analysis={"note":"empty text"})
+    fields = parse_fields(raw)
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": raw[:2000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)

@@ -1,0 +1,233 @@
+﻿# -*- coding: utf-8 -*-
+from fastapi import FastAPI, UploadFile, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+from typing import Optional, Dict, Any
+from datetime import datetime
+import tempfile, os, re, shutil, subprocess
+
+app = FastAPI()
+
+class AnalysisOut(BaseModel):
+    fields: Dict[str, Any]
+    ai_analysis: Optional[Dict[str, Any]] = None
+
+@app.get("/healthz", response_class=PlainTextResponse)
+def healthz():
+    return "ok"
+
+@app.get("/_whoami")
+def whoami():
+    return {"app": "api_extract", "version": "v1", "port": 8020}
+
+# ---------- Helpers ----------
+def _have(cmd: str) -> bool:
+    return shutil.which(cmd) is not None
+
+def parse_date(s: Optional[str]) -> Optional[str]:
+    if not s:
+        return None
+    s = s.strip()
+    fmts = ("%d.%m.%Y", "%d.%m.%y", "%Y-%m-%d", "%d/%m/%Y", "%d/%m/%y")
+    for fmt in fmts:
+        try:
+            return datetime.strptime(s, fmt).date().isoformat()
+        except Exception:
+            pass
+    return None
+
+def months_between(iso_start: Optional[str], iso_end: Optional[str]) -> Optional[int]:
+    if not iso_start or not iso_end:
+        return None
+    try:
+        y1, m1, _ = map(int, iso_start.split("-"))
+        y2, m2, _ = map(int, iso_end.split("-"))
+        return (y2 - y1) * 12 + (m2 - m1) + 1
+    except Exception:
+        return None
+
+def euro_to_float(raw: Optional[str]) -> Optional[float]:
+    if not raw:
+        return None
+    x = raw.strip()
+    x = x.replace("\u00A0", " ").replace(" ", "")
+    # آلاف بالنقطة وعشرية بالفاصلة: 150.000,50 -> 150000.50
+    x = x.replace(".", "").replace(",", ".")
+    try:
+        return float(x)
+    except Exception:
+        return None
+
+# ---------- Extractors ----------
+def extract_text_pdf(path: str) -> str:
+    try:
+        import fitz  # PyMuPDF
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PyMuPDF not available: {e}")
+    out = []
+    with fitz.open(path) as doc:
+        for page in doc:
+            t = page.get_text("text")
+            if t and t.strip():
+                out.append(t)
+            else:
+                if _have("tesseract"):
+                    pm = page.get_pixmap(dpi=200)
+                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as imgf:
+                        pm.save(imgf.name)
+                        o = subprocess.run(
+                            ["tesseract", imgf.name, "stdout", "-l", "deu+eng"],
+                            capture_output=True, text=True
+                        )
+                    try:
+                        os.unlink(imgf.name)
+                    except Exception:
+                        pass
+                    out.append(o.stdout)
+    return "\n".join(out)
+
+def extract_text_docx(path: str) -> str:
+    import docx
+    d = docx.Document(path)
+    return "\n".join(p.text for p in d.paragraphs)
+
+def extract_text_doc(path: str) -> str:
+    # Requires LibreOffice soffice to convert to docx
+    soffice = shutil.which("soffice") or shutil.which("soffice.exe")
+    if not soffice:
+        raise HTTPException(status_code=415, detail="Old .doc requires LibreOffice (soffice) for conversion.")
+    out_dir = tempfile.mkdtemp()
+    subprocess.run([soffice, "--headless", "--convert-to", "docx", "--outdir", out_dir, path], check=True)
+    new_path = os.path.join(out_dir, os.path.splitext(os.path.basename(path))[0] + ".docx")
+    if not os.path.exists(new_path):
+        # fallback: في بعض الأنظمة يحتفظ باسم المصدر كاملًا + .docx
+        alt = os.path.splitext(path)[0] + ".docx"
+        if os.path.exists(alt):
+            new_path = alt
+    if not os.path.exists(new_path):
+        raise HTTPException(status_code=500, detail="DOC to DOCX conversion failed.")
+    return extract_text_docx(new_path)
+
+def extract_text_image(path: str) -> str:
+    if not _have("tesseract"):
+        raise HTTPException(status_code=415, detail="OCR requires Tesseract on PATH.")
+    o = subprocess.run(["tesseract", path, "stdout", "-l", "deu+eng"], capture_output=True, text=True)
+    return o.stdout
+
+# ---------- Parsing rules (clean) ----------
+RE_TOTAL    = re.compile(r"(gesamtvertragswert|total(?:\s*\w*)?value)[^\d]*(\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?|\d+(?:[.]\d+)?)[\s]*(eur|euro|€)", re.I)
+RE_START    = re.compile(r"(vertragsbeginn|start(?:datum)?)\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2})", re.I)
+RE_END      = re.compile(r"(vertragsende|end(?:datum)?)\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2})", re.I)
+RE_TITLE    = re.compile(r"(?:vertrag|agreement|contract)\s*[:\-]?\s*(.+)", re.I)
+RE_CLIENT   = re.compile(r"(?:auftragnehmer|auftraggeber|contractor|client)\s*[:\-]?\s*(.+)", re.I)
+RE_ZWISCHEN = re.compile(r"\bzwischen\s+(?P<a>.+?)\s+und\s+(?P<b>.+?)(?:[\.\r\n]|$)", re.I | re.S)
+
+def first_nonempty_line(t: str) -> Optional[str]:
+    for line in t.splitlines():
+        if line.strip():
+            return line.strip()
+    return None
+
+def parse_fields(text: str) -> Dict[str, Any]:
+    fields: Dict[str, Any] = {}
+
+    # Title
+    m = RE_TITLE.search(text)
+    title = (m.group(1).strip() if m else first_nonempty_line(text))
+    fields["Vertragsbezeichnung"] = title
+
+    # Dates
+    ms = RE_START.search(text)
+    me = RE_END.search(text)
+    start_raw = ms.group(2) if ms else None
+    end_raw   = me.group(2) if me else None
+    start = parse_date(start_raw)
+    end   = parse_date(end_raw)
+    fields["Vertragsbeginn"] = start
+    fields["Vertragsende"]   = end
+    fields["Vertragslaufzeit_monate"] = months_between(start, end)
+
+    # Parties
+    a = b = None
+    mz = RE_ZWISCHEN.search(text)
+    if mz:
+        a = mz.group("a").strip()
+        b = mz.group("b").strip()
+    mc = RE_CLIENT.search(text)
+    client_line = mc.group(1).strip() if mc else None
+
+    fields["Auftraggeber"]   = a
+    fields["Auftragnehmer"]  = b
+    fields["Vertragspartner"] = client_line
+
+    # Money
+    mt = RE_TOTAL.search(text)
+    total_raw = mt.group(2).strip() if mt else None
+    total_val = euro_to_float(total_raw)
+    fields["Kosten"] = {"gesamt_raw": total_raw, "gesamt_eur": total_val}
+
+    # Risk (very naive)
+    missing = sum(1 for k in ("Vertragsbezeichnung","Vertragsbeginn","Vertragsende") if not fields.get(k))
+    risiko = "hoch" if missing >= 2 else ("mittel" if missing == 1 else "niedrig")
+    fields["Risiko"] = risiko
+
+    return fields
+
+# ---------- Endpoints ----------
+@app.post("/v1/extract", response_model=AnalysisOut)
+async def extract(file: UploadFile):
+    name = (file.filename or "").lower()
+    suf  = os.path.splitext(name)[1]
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suf) as tmp:
+        tmp.write(await file.read())
+        path = tmp.name
+
+    if suf == ".pdf":
+        text = extract_text_pdf(path)
+    elif suf == ".docx":
+        text = extract_text_docx(path)
+    elif suf == ".doc":
+        text = extract_text_doc(path)
+    elif suf in (".png", ".jpg", ".jpeg"):
+        text = extract_text_image(path)
+    else:
+        raise HTTPException(status_code=415, detail=f"Unsupported type: {suf}")
+
+    fields = parse_fields(text)
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": text[:2000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)
+
+@app.post("/v1/extract_text", response_model=AnalysisOut)
+async def extract_text(request: Request):
+    """
+    يقبل:
+      - JSON: {"text": "..."}
+      - form-data/x-www-form-urlencoded: text=...
+      - raw text/plain
+    """
+    raw = ""
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            raw = (body.get("text") or "").strip()
+    except Exception:
+        pass
+    if not raw:
+        try:
+            form = await request.form()
+            if form:
+                raw = (form.get("text") or "").strip()
+        except Exception:
+            pass
+    if not raw:
+        try:
+            raw = (await request.body()).decode("utf-8", "ignore").strip()
+        except Exception:
+            raw = ""
+
+    if not raw:
+        return AnalysisOut(fields={}, ai_analysis={"note": "empty text"})
+
+    fields = parse_fields(raw)
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": raw[:2000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)

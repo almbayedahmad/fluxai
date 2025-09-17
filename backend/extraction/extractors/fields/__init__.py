@@ -1,0 +1,18 @@
+ORDER = [
+    "field_ids",
+    "field_contacts",
+    "field_dates",
+    "field_money",
+    "field_parties",
+    "field_subject",
+    "field_sections",
+    "field_terms",
+    "field_totals",
+    "field_pricing",
+    "field_payment",
+    "field_kuendigung",
+    "field_sla",
+    "field_legal",
+    "field_table_kv",
+    "field_lexicon",
+]

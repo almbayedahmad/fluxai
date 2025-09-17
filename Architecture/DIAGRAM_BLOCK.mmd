@@ -1,0 +1,12 @@
+﻿flowchart LR
+  A[User] --> B[Streamlit UI]
+  B --> C["POST /v1/v1/extract"]
+  C --> D["Service: ContractExtractor"]
+  D --> E[Unified JSON]
+  E --> F[Excel Writer]
+  F --> G[STRUCTURE.xlsx]
+  E --> H["API Response (JSON)"]
+  H --> B
+  B --> I["GET /healthz"]
+  I --> J[FastAPI Health]
+

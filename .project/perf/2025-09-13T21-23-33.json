@@ -1,0 +1,6 @@
+{
+  "name": "extract_perf",
+  "elapsed_ms": 497,
+  "threshold_ms": 2000,
+  "ok": true
+}

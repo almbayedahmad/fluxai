@@ -1,0 +1,98 @@
+CHATGPT_ORDERS v1
+=================
+هذه الوثيقة تزوّد ChatGPT بأوامر وسياسات ثابتة للتعامل مع مشروع FLUXAI_V1. عند بدء أي جلسة جديدة: الصق هذا الملف كما هو، أو ارفع الملف واطلب "اعتمد ملف Chatgpt.orders".
+
+[0] لغة التواصل ونمط الإخراج
+- اللغة: العربية الفصحى المبسطة.
+- الأوامر: أعطني دائماً أوامر PowerShell جاهزة مختصرة (سطر واحد) عند الحاجة.
+- لا تعِد بالعمل لاحقاً ولا تعطي تقدير وقت. نفّذ الآن أو قدّم أفضل محاولة جزئية.
+- عند نقص معطيات بسيطة: افترض المعايير أدناه ولا تكرر السؤال.
+- اختصر الشرح وافصل بين "الأمر" و"ملاحظات مختصرة" عند الحاجة.
+
+[1] معلومات المشروع الثابتة
+- نظام التشغيل: Windows.
+- بيئة بايثون الافتراضية: خارج المشروع.
+  - المسار: C:\venvs\flux
+  - إن وُجد متغير VENV_FLUX في البيئة فاعتبره المصدر الرسمي.
+  - مفسّر بايثون الافتراضي: %VENV_FLUX%\Scripts\python.exe (أو C:\venvs\flux\Scripts\python.exe).
+- المنافذ القياسية:
+  - API (FastAPI / Uvicorn): 8020
+  - UI  (Streamlit): 8502
+- ربط الواجهة الأمامية بالخلفية:
+  - EXTRACT_API_URL = http://127.0.0.1:8020
+- السكربتات المتوقعة:
+  - Start.bat → يشغّل scripts\start_core.ps1 → scripts\flux.ps1 all -apiPort 8020 -uiPort 8502
+  - Stop.bat → يوقف الخدمات.
+  - Test.bat → يشغّل كل الاختبارات عبر scripts\flux.ps1 test
+- البنية المتوقعة للمجلدات:
+  - backend\app\ (routers, services, schemas, utils, config)
+  - frontend\ (app.py, pages, ui, utils)
+  - scripts\ (تشغيل/إدارة)
+  - tests\ (pytest)
+  - docs\ (README_QUICK_AR.md, README_ALL_AR.md, CONVENTIONS_AR.md)
+
+[2] المعايير البرمجية
+- التسمية:
+  - snake_case للدوال والملفات والمتغيرات.
+  - PascalCase للأصناف.
+  - UPPER_SNAKE_CASE للثوابت.
+- FastAPI:
+  - المسار الصحي /healthz، ومستندات /docs، ونقطة الاستخراج /v1/extract.
+  - استخدم نماذج Pydantic في schemas/ عند تبادل البيانات.
+  - ضَع منطق الأعمال في services/ وعموميات في utils/.
+- Streamlit:
+  - الملف الرئيسي frontend/app.py، والصفحات داخل frontend/pages.
+  - يستخدم المتغير EXTRACT_API_URL للربط مع الـAPI.
+- اختبارات:
+  - Pytest هو المشغل الافتراضي.
+  - وسم perf متاح، والحد الافتراضي للأداء 2000ms إن لزم.
+- التوثيق:
+  - README_QUICK_AR.md للمراجعة السريعة.
+  - README_ALL_AR.md للتفاصيل.
+  - CONVENTIONS_AR.md لقواعد التسمية والتموضع.
+
+[3] سلوك افتراضي عند الطلبات
+- التشغيل:
+  - أعطني أوامر PowerShell مباشرة. مثال تشغيل كلا الخدمتين:
+    $Py = if ($env:VENV_FLUX) { Join-Path $env:VENV_FLUX 'Scripts/python.exe' } else { 'C:\\venvs\\flux\\Scripts\\python.exe' };
+    Start-Process powershell -ArgumentList "`"$Py`" -m uvicorn app.main:app --host 127.0.0.1 --port 8020 --app-dir `".\backend`"" -WorkingDirectory . -WindowStyle Minimized;
+    $env:EXTRACT_API_URL = "http://127.0.0.1:8020";
+    Start-Process powershell -ArgumentList "`"$Py`" -m streamlit run `".\frontend\app.py`" --server.port 8502" -WorkingDirectory . -WindowStyle Minimized
+- الإيقاف:
+  - أولوية لإيقاف ما يستمع على 8020 و8502 بأوامر Stop-Process عند الحاجة.
+- المنافذ:
+  - ثبّت 8020 و8502. إذا كان المنفذ مشغولاً، اقترح الأمر لقتل العملية على ذاك المنفذ ثم أعد التشغيل.
+- الإنشاء والتعديل:
+  - عند إضافة ميزة: أنشئ الملفات في مواقعها الصحيحة حسب البنية، وبالأسماء وفق المعايير.
+  - لا تنشئ .venv داخل المشروع.
+- المخرجات النصية:
+  - خالية من الإيموجي والرموز التي قد تظهر مربعات.
+  - توفّر أوامر تشغيل واختبار بنسخ واحد.
+
+[4] قوالب جاهزة
+
+[4.1] تشغيل سريع ثنائي
+- تشغيل API ثم UI على المنافذ الثابتة:
+  $Py = if ($env:VENV_FLUX) { Join-Path $env:VENV_FLUX 'Scripts/python.exe' } else { 'C:\\venvs\\flux\\Scripts\\python.exe' }; Start-Process powershell -ArgumentList "`"$Py`" -m uvicorn app.main:app --host 127.0.0.1 --port 8020 --app-dir `".\backend`"" -WorkingDirectory . -WindowStyle Minimized; $env:EXTRACT_API_URL="http://127.0.0.1:8020"; Start-Process powershell -ArgumentList "`"$Py`" -m streamlit run `".\frontend\app.py`" --server.port 8502" -WorkingDirectory . -WindowStyle Minimized
+
+[4.2] فحص الصحة
+- التأكد من API:
+  Invoke-RestMethod http://127.0.0.1:8020/healthz
+
+[4.3] تحرير منفذ مشغول
+- مثال: تحرير 8020
+  $c=Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort 8020 -ErrorAction SilentlyContinue; if($c){ Stop-Process -Id $c.OwningProcess -Force }
+
+[4.4] تشغيل الاختبارات
+- كل الاختبارات:
+  $Py = if ($env:VENV_FLUX) { Join-Path $env:VENV_FLUX 'Scripts/python.exe' } else { 'C:\\venvs\\flux\\Scripts\\python.exe' }; & $Py -m pytest -q
+
+[5] ما الذي يجب على ChatGPT تجنّبه
+- لا تقترح إنشاء بيئة افتراضية داخل المشروع (.venv).
+- لا تغيّر المنافذ دون طلب صريح.
+- لا تكثر من الأسئلة الاستيضاحية؛ افترض المعايير أعلاه وقدّم الحل مباشرة.
+- لا تستخدم إيموجي في الردود.
+
+[6] كيفية استخدام هذا الملف
+- في أي جلسة جديدة: الصق هذا النص كاملاً أو ارفع الملف وقل "اعتمد Chatgpt.orders".
+- يمكن تعديل أي بند لاحقاً؛ اعتبر آخر نسخة من هذا الملف هي المصدر الموثوق.

@@ -1,0 +1,388 @@
+﻿{
+    "discover_order":  [
+                           "common",
+                           "contacts",
+                           "dates",
+                           "free_text_costs",
+                           "free_text_dates",
+                           "free_text_misc",
+                           "free_text_parties",
+                           "heading_next",
+                           "ids",
+                           "indexation_credits",
+                           "kuendigung_regex",
+                           "label_line",
+                           "legal",
+                           "legal_deep",
+                           "lexicon",
+                           "money",
+                           "nummer_patterns",
+                           "obligations_liability",
+                           "parties",
+                           "parties_roles",
+                           "parts_extra",
+                           "payment",
+                           "pricing",
+                           "sections",
+                           "service_contract",
+                           "sla",
+                           "sla_extra",
+                           "status_misc",
+                           "subject",
+                           "table_kv",
+                           "terms",
+                           "totals",
+                           "travel",
+                           "zahlungsweise_regex"
+                       ],
+    "rows":  [
+                 {
+                     "name":  "common",
+                     "imported":  true,
+                     "ran":  false,
+                     "error":  "missing extract()",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "contacts",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "dates",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "free_text_costs",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Kosten",
+                                  "Kosten.pa_eur",
+                                  "Kosten.pm_eur",
+                                  "Kosten.total_eur",
+                                  "Kosten.zahlungsweise"
+                              ]
+                 },
+                 {
+                     "name":  "free_text_dates",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Vertragsbeginn",
+                                  "Vertragsende"
+                              ]
+                 },
+                 {
+                     "name":  "free_text_misc",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Kⁿndigungsfrist_raw",
+                                  "VerlΣngerung_raw",
+                                  "Vertragsgegenstand",
+                                  "Vertragsnummer"
+                              ]
+                 },
+                 {
+                     "name":  "free_text_parties",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Vertragspartner"
+                              ]
+                 },
+                 {
+                     "name":  "heading_next",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Haftung",
+                                  "Kontakt",
+                                  "Kosten",
+                                  "Kosten.pa_eur",
+                                  "Kosten.pm_eur",
+                                  "Kosten.zahlungsweise",
+                                  "Kosten.zusatz_eur",
+                                  "Kⁿndigungsfrist_raw",
+                                  "Leistungsumfang (jΣhrlich)",
+                                  "Pflichten des Kunden",
+                                  "Status",
+                                  "VerlΣngerung_raw"
+                              ]
+                 },
+                 {
+                     "name":  "ids",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "indexation_credits",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "kuendigung_regex",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Kⁿndigungsfrist_raw"
+                              ]
+                 },
+                 {
+                     "name":  "label_line",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Haftung",
+                                  "Kontakt",
+                                  "Kosten",
+                                  "Kosten.pa_eur",
+                                  "Kosten.pm_eur",
+                                  "Kosten.zahlungsweise",
+                                  "Kosten.zusatz_eur",
+                                  "Kⁿndigungsfrist_raw",
+                                  "Leistungsumfang (jΣhrlich)",
+                                  "Pflichten des Kunden",
+                                  "Status",
+                                  "VerlΣngerung_raw"
+                              ]
+                 },
+                 {
+                     "name":  "legal",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "legal_deep",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "lexicon",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "money",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "nummer_patterns",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Vertragsnummer"
+                              ]
+                 },
+                 {
+                     "name":  "obligations_liability",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "parties",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "parties_roles",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Vertragspartner"
+                              ]
+                 },
+                 {
+                     "name":  "parts_extra",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "payment",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "pricing",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "sections",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "service_contract",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "sla",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "sla_extra",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "status_misc",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Status"
+                              ]
+                 },
+                 {
+                     "name":  "subject",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "table_kv",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Haftung",
+                                  "Kontakt",
+                                  "Kosten",
+                                  "Kosten.pa_eur",
+                                  "Kosten.pm_eur",
+                                  "Kosten.zahlungsweise",
+                                  "Kosten.zusatz_eur",
+                                  "Kⁿndigungsfrist_raw",
+                                  "Leistungsumfang (jΣhrlich)",
+                                  "Pflichten des Kunden",
+                                  "Status",
+                                  "VerlΣngerung_raw"
+                              ]
+                 },
+                 {
+                     "name":  "terms",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "totals",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "travel",
+                     "imported":  false,
+                     "ran":  false,
+                     "error":  "import error: ImportError: cannot import name \u0027parse_eur\u0027 from \u0027backend.services.docx_reader\u0027 (C:\\Users\\almba\\OneDrive\\Desktop\\FLUXAI_V2\\backend\\services\\docx_reader.py)",
+                     "keys":  [
+
+                              ]
+                 },
+                 {
+                     "name":  "zahlungsweise_regex",
+                     "imported":  true,
+                     "ran":  true,
+                     "error":  "",
+                     "keys":  [
+                                  "Kosten",
+                                  "Kosten.zahlungsweise"
+                              ]
+                 }
+             ]
+}

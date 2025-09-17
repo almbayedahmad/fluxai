@@ -1,0 +1,20 @@
+﻿graph TD
+  subgraph Frontend
+    UI["Streamlit: frontend/app.py"]
+  end
+
+  subgraph Backend
+    R1["Router: /v1/v1/extract"]
+    R2["Router: /healthz"]
+    S1["Service: extractor_rules"]
+    SCH["Schemas (Pydantic)"]
+    SH["Shared Utils"]
+  end
+
+  UI --> R1
+  UI --> R2
+  R1 --> S1
+  S1 --> SCH
+  SCH --> SH
+  S1 -->|Unified JSON| UI
+

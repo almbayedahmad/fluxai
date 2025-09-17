@@ -1,0 +1,132 @@
+
+Folder PATH listing for volume Windows 11
+Volume serial number is 0E22-54C0
+C:\USERS\ALMBA\ONEDRIVE\DESKTOP\FLUXAI_V2.1\BACKEND
+|   constraints.txt
+|   main.py
+|   requirements.txt
+|   __init__.py
+|   
++---app
+|   |   main.py
+|   |   schemas.py
+|   |   __init__.py
+|   |   
+|   +---core
+|   |   |   models.py
+|   |   |   normalizers.py
+|   |   |   
+|   |           
+|   +---engine
+|   |   |   extras.py
+|   |   |   rule_extractor.py
+|   |   |   __init__.py
+|   |   |   
+|   |   +---core
+|   |   |       registry.py
+|   |   |       schemas.py
+|   |   |       utils.py
+|   |   |       __init__.py
+|   |   |       
+|   |   \---pipeline
+|   |           run.py
+|   |           __init__.py
+|   |           
+|   +---routers
+|   |   |   contracts_api.py
+|   |   |   docx_extract.py
+|   |   |   docx_extract.py.bak
+|   |   |   extract.py
+|   |   |   extraction.py
+|   |   |   health.py
+|   |   |   __init__.py
+|   |   |   
+|   |           
+|   +---schemas
+|   |       __init__.py
+|   |       
+|   +---services
+|   |   |   orchestrator.py
+|   |   |   __init__.py
+|   |   |   
+|   |   +---providers
+|   |   |   |   docx_fields.py
+|   |   |   |   rule_text.py
+|   |   |   |   spans.py
+|   |   |   |   
+|   |   |           
+|   |           
+|   +---utils
+|   |       __init__.py
+|   |       
+|           
++---routers
+|       docx_extract.py
+|       __init__.py
+|       
++---services
+|   |   aggregator.py
+|   |   docx_reader.py
+|   |   docx_reader.py.bak
+|   |   docx_reader.py.bak_20250914_003500
+|   |   extraction_pipeline.py
+|   |   pipeline_schemas.py
+|   |   span_pipeline.py
+|   |   span_postprocess.py
+|   |   span_reader.py
+|   |   span_types.py
+|   |   __init__.py
+|   |   
+|   +---extractors
+|   |   |   base.py
+|   |   |   common.py
+|   |   |   contacts.py
+|   |   |   dates.py.de
+|   |   |   dates_fields.py
+|   |   |   heading_next.py
+|   |   |   ids.py
+|   |   |   indexation_credits.py
+|   |   |   kuendigung_regex.py
+|   |   |   label_line.py
+|   |   |   legal.py
+|   |   |   legal.py.bak
+|   |   |   legal_deep.py
+|   |   |   lexicon.py
+|   |   |   money_fields.py
+|   |   |   nummer_patterns.py
+|   |   |   obligations_liability.py
+|   |   |   parties_fields.py
+|   |   |   parties_roles.py
+|   |   |   parts_extra.py
+|   |   |   payment.py
+|   |   |   pricing.py
+|   |   |   sections.py
+|   |   |   service_contract.py
+|   |   |   sla.py
+|   |   |   sla_extra.py
+|   |   |   status_misc.py
+|   |   |   subject.py.de
+|   |   |   subject_fields.py
+|   |   |   table_kv.py
+|   |   |   terms.py
+|   |   |   totals.py
+|   |   |   travel.py
+|   |   |   zahlungsweise_regex.py
+|   |   |   __init__.py
+|   |   |   
+|   |           
+|   +---extractors_spans
+|   |       dates_spans.py
+|   |       kuendigung.py
+|   |       labelvalue.py
+|   |       money_spans.py
+|   |       nummern.py
+|   |       parties_spans.py
+|   |       subject_spans.py
+|   |       zahlungsweise.py
+|   |       __init__.py
+|   |       
+|           
+        
+
+

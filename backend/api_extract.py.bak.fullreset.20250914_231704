@@ -1,0 +1,303 @@
+﻿# -*- coding: utf-8 -*-
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+from typing import Optional, Dict
+from datetime import date, datetime
+import tempfile, os, re, shutil, subprocess
+
+# ---------- Parsing rules (clean) ----------
+RE_TOTAL = re.compile(r"(gesamtvertragswert|total(?:\s*\w*)?value)[^\d]*(\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?|\d+(?:[.]\d+)?)[\s]*(eur|euro|€)", re.I)
+RE_START = re.compile(r"(vertragsbeginn|start(?:datum)?)\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2})", re.I)
+RE_END   = re.compile(r"(vertragsende|end(?:datum)?)\s*[:\-]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2})", re.I)
+RE_TITLE = re.compile(r"(?:vertrag|agreement|contract)\s*[:\-]?\s*(.+)", re.I)
+RE_CLIENT= re.compile(r"(?:auftragnehmer|auftraggeber|contractor|client)\s*[:\-]?\s*(.+)", re.I)
+RE_ZWISCHEN = re.compile(r"\bzwischen\s+(?P<a>.+?)\s+und\s+(?P<b>.+?)(?:[\.\r\n]|$)", re.I | re.S)
+
+
+app = FastAPI()
+
+class AnalysisOut(BaseModel):
+    fields: Dict
+    ai_analysis: Optional[Dict] = None
+
+@app.get("/healthz", response_class=PlainTextResponse)
+def healthz():
+    return "ok"
+
+def _have(cmd: str) -> bool:
+    return shutil.which(cmd) is not None
+
+# ---------------- DOC/PDF Extractors ----------------
+def extract_text_pdf(path: str) -> str:
+    try:
+        import fitz  # PyMuPDF
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PyMuPDF not available: {e}")
+    doc = fitz.open(path)
+    parts=[]
+    for pg in doc:
+        t = pg.get_text("text")
+        if t.strip():
+            parts.append(t)
+    return "\n".join(parts)
+
+def extract_text_docx(path: str) -> str:
+    import docx  # python-docx
+    d = docx.Document(path)
+    parts=[]
+    # فقرات
+    for p in d.paragraphs:
+        t=p.text.strip()
+        if t: parts.append(t)
+    # جداول
+    for tb in d.tables:
+        for row in tb.rows:
+            cells=[c.text.strip() for c in row.cells]
+            if any(cells):
+                parts.append(" | ".join(cells))
+    return "\n".join(parts)
+
+def extract_text_doc(path: str) -> str:
+    soffice = shutil.which("soffice") or shutil.which("soffice.exe")
+    if not soffice:
+        raise HTTPException(status_code=415, detail="Old .doc requires LibreOffice (soffice) for conversion.")
+    out_dir = tempfile.mkdtemp()
+    subprocess.run([soffice, "--headless", "--convert-to", "docx", "--outdir", out_dir, path], check=True)
+    base = os.path.splitext(os.path.basename(path))[0] + ".docx"
+    cand = os.path.join(out_dir, base)
+    if not os.path.exists(cand):
+        cand = os.path.splitext(path)[0] + ".docx"
+    if not os.path.exists(cand):
+        raise HTTPException(status_code=500, detail="DOC conversion failed.")
+    return extract_text_docx(cand)
+
+def extract_text_image(path: str) -> str:
+    if not _have("tesseract"):
+        raise HTTPException(status_code=415, detail="OCR requires Tesseract on PATH.")
+    o = subprocess.run(["tesseract", path, "stdout", "-l", "deu+eng"], capture_output=True, text=True)
+    return o.stdout
+
+# ---------------- Parsing helpers ----------------
+MONTHS_DE = {
+    "januar":1,"februar":2,"märz":3,"maerz":3,"april":4,"mai":5,"juni":6,"juli":7,
+    "august":8,"september":9,"oktober":10,"november":11,"dezember":12
+}
+
+def parse_date_str(s: str) -> Optional[date]:
+    if not s: return None
+    s = s.strip()
+    for fmt in ("%d.%m.%Y","%d.%m.%y","%Y-%m-%d"):
+        try: return datetime.strptime(s, fmt).date()
+        except: pass
+    # 01.01.2024 أو 1. Januar 2024
+    m = re.match(r"(\d{1,2})\.\s*([A-Za-zäöüÄÖÜ]+)\s*(\d{4})", s)
+    if m:
+        day = int(m.group(1)); mon_name = m.group(2).lower().replace("ä","ae").replace("ö","oe").replace("ü","ue")
+        mon = MONTHS_DE.get(mon_name)
+        if mon: return date(int(m.group(3)), mon, day)
+    m = re.match(r"([A-Za-zäöüÄÖÜ]+)\s+(\d{4})", s)
+    if m:
+        mon_name = m.group(1).lower().replace("ä","ae").replace("ö","oe").replace("ü","ue")
+        mon = MONTHS_DE.get(mon_name,1)
+        return date(int(m.group(2)), mon, 1)
+    return None
+
+def months_between(a: Optional[date], b: Optional[date]) -> Optional[int]:
+    if not a or not b: return None
+    return (b.year - a.year)*12 + (b.month - a.month) + (1 if b.day >= a.day else 0) - 1
+
+def to_number_eur(s: Optional[str]) -> Optional[float]:
+    if not s: return None
+    t = s.strip().replace(" ", "")
+    # آلاف بالنقطة وفاصلة عشرية
+    t = t.replace(".", "").replace(",", ".")
+    try: return float(re.findall(r"[-+]?\d*\.?\d+", t)[0])
+    except: return None
+
+# ---------------- Patterns ----------------
+
+    r"(vertragslaufzeit|laufzeit)[^\n]*?"
+    r"(\d{1,2}[./]\d{1,2}[./]\d{2,4}|[A-Za-zäöüÄÖÜ]+\s+\d{4}|\d{4}-\d{2}-\d{2})"
+    r"\s*(?:bis|to|-|–|—)\s*"
+    r"(\d{1,2}[./]\d{1,2}[./]\d{2,4}|[A-Za-zäöüÄÖÜ]+\s+\d{4}|\d{4}-\d{2}-\d{2})"
+    r"(?:[^\n]*?\((\d{1,3})\s*(?:monat|monate|months)\))?",
+
+def parse_fields(text: str) -> Dict:
+    # ---------- patterns tuned for your sample ----------
+        r"tritt\s+am\s+(?P<start>\d{1,2}[./]\d{1,2}[./]\d{2,4}|[A-Za-zäöüÄÖÜ]+\s+\d{4}|\d{4}-\d{2}-\d{2})"
+        r".{0,60}?endet\s+am\s+(?P<end>\d{1,2}[./]\d{1,2}[./]\d{2,4}|[A-Za-zäöüÄÖÜ]+\s+\d{4}|\d{4}-\d{2}-\d{2})",
+
+    # ---------- helpers ----------
+    def first_nonempty_line(t: str) -> Optional[str]:
+        for ln in (x.strip() for x in t.splitlines()):
+            if ln:
+                return ln
+        return None
+
+    def cleanup_party(s: str) -> Optional[str]:
+        if not s: return None
+        # خذ أول سطر من بلوك الطرف (الاسم عادةً أول سطر)
+        line = first_nonempty_line(s) or s.strip()
+        return line.split(" | ")[0].strip(" -—:\t\r\n")
+
+    # ---------- title ----------
+    # حاول من regex "…vertrag …" وإلا خذ أول سطر كعنوان
+    title = None
+    m_title = re.search(r"([A-ZÄÖÜ][A-Za-zÄÖÜäöüß\- ]*vertrag)\b", text, re.I)
+    if m_title:
+        title = m_title.group(1).strip().capitalize()
+    if not title:
+        title = first_nonempty_line(text)
+
+    # ---------- parties ----------
+    partei_a = partei_b = None
+    mZ = RE_ZWISCHEN.search(text)
+    if mZ:
+        partei_a = cleanup_party(mZ.group("a"))
+        partei_b = cleanup_party(mZ.group("b"))
+
+    # ---------- dates ----------
+    start = end = None
+    mTE = RE_TRITT_ENDET.search(text)
+    if mTE:
+        start = parse_date_str(mTE.group("start"))
+        end   = parse_date_str(mTE.group("end"))
+
+    # fallback على أي "Vertragsbeginn/Vertragsende" إن وُجدت
+    if not start:
+        mS = re.search(r"(vertragsbeginn|start(?:datum)?)\s*[:\-]?\s*(.+)", text, re.I)
+        if mS: start = parse_date_str(mS.group(2))
+    if not end:
+        mE = re.search(r"(vertragsende|end(?:datum)?)\s*[:\-]?\s*(.+)", text, re.I)
+        if mE: end = parse_date_str(mE.group(2))
+
+    # ---------- costs ----------
+    total  = to_number_eur(RE_VERGUETUNG.search(text).group(1)) if RE_VERGUETUNG.search(text) else None
+    yearly = to_number_eur(RE_JAHR.search(text).group(2)) if RE_JAHR.search(text) else None
+    monthly= to_number_eur(RE_MON.search(text).group(2)) if RE_MON.search(text) else None
+
+    # derive consistency
+    lauf_mon = months_between(start, end)
+    if not monthly and yearly: monthly = yearly / 12.0
+    if not yearly and monthly: yearly  = monthly * 12.0
+    if not total and yearly and lauf_mon: total = yearly * (lauf_mon / 12.0)
+    if not total and monthly and lauf_mon: total = monthly * lauf_mon
+
+    # payment terms + kündigung (اختياري لعرضها فقط)
+    zahlungsweise = None
+    mPay = re.search(r"Zahlungen\s+sind\s+innerhalb\s+von\s+(.{1,40}?)\s+nach\s+Rechnungserhalt", text, re.I)
+    if mPay: zahlungsweise = "innerhalb von " + mPay.group(1).strip() + " nach Rechnungserhalt"
+
+    kuendig = None
+    mK = re.search(r"Frist\s+von\s+(.{1,40}?)\s+zum\s+Monatsende", text, re.I)
+    if mK: kuendig = "Kündigungsfrist: " + mK.group(1).strip() + " zum Monatsende"
+
+    # risk
+    missing_core = sum(1 for v in [title, start, end] if not v)
+    risiko = "hoch" if missing_core >= 2 else ("mittel" if missing_core == 1 else "niedrig")
+
+    fields = {
+        "Vertragsbezeichnung": title,
+        "Auftragnehmer": partei_a,   # أو إعادة التسمية لاحقًا بالواجهة
+        "Vertragspartner": partei_b,
+        "Vertragsbeginn": str(start) if start else None,
+        "Vertragsende":   str(end)   if end   else None,
+        "Kosten": {
+            "gesamt_raw": total,
+            "pa_eur": yearly,
+            "pm_eur": monthly,
+            "zahlungsweise": zahlungsweise
+        },
+        "Kündigung": kuendig,
+        "Laufzeit_monate": lauf_mon,
+        "Risiko": risiko
+    }
+    return fields
+
+# ---------------- API ----------------@app.post("/v1/extract", response_model=AnalysisOut)
+async def extract(file: UploadFile = File(None), text: Optional[str] = Form(None)):
+    if text and text.strip():
+        print("[extract] received raw text")
+        fields = parse_fields(text)
+        ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": text[:1000]}
+        return AnalysisOut(fields=fields, ai_analysis=ai)
+
+    if not file:
+        raise HTTPException(status_code=400, detail="No file or text provided.")
+
+    name = (file.filename or "").lower()
+    suf  = os.path.splitext(name)[1]
+    print(f"[extract] recv file: {name} ({suf})")
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suf) as tmp:
+        tmp.write(await file.read())
+        path = tmp.name
+
+    if suf in (".pdf",):
+        text = extract_text_pdf(path)
+    elif suf in (".docx",):
+        text = extract_text_docx(path)
+    elif suf in (".doc",):
+        text = extract_text_doc(path)
+    elif suf in (".png",".jpg",".jpeg"):
+        text = extract_text_image(path)
+    else:
+        raise HTTPException(status_code=415, detail=f"Unsupported type: {suf}")
+
+    fields = parse_fields(text or "")
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": (text or "")[:1000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)
+
+
+
+# === injected endpoints ===
+@app.get("/_whoami")
+def whoami():
+    return {"app": "api_extract", "version": "v1", "port": 8020}
+@app.post("/v1/extract_text", response_model=AnalysisOut)
+async def extract_text(request: Request):
+    """
+    يقبل:
+      - JSON: {"text": "..."}
+      - form-data/x-www-form-urlencoded: text=...
+      - raw text/plain كجسم مباشر
+    ويرجع AnalysisOut بنفس الشكل المعتاد.
+    """
+    raw = ""
+    # 1) JSON
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            raw = (body.get("text") or "").strip()
+    except Exception:
+        pass
+
+    # 2) FORM
+    if not raw:
+        try:
+            form = await request.form()
+            if form:
+                raw = (form.get("text") or "").strip()
+        except Exception:
+            pass
+
+    # 3) RAW
+    if not raw:
+        try:
+            raw = (await request.body()).decode("utf-8", "ignore").strip()
+        except Exception:
+            raw = ""
+
+    if not raw:
+        return AnalysisOut(fields={}, ai_analysis={"note": "empty text"})
+
+    fields = parse_fields(raw)
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": raw[:2000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)
+    ai = {"riskLevel": fields.get("Risiko"), "rawTextSample": text[:2000]}
+    return AnalysisOut(fields=fields, ai_analysis=ai)
+
+
+
+

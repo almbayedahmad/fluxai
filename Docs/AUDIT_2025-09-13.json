@@ -1,0 +1,29 @@
+{
+  "date": "2025-09-13",
+  "actions": [
+    "Normalized endpoint path to /extract in architecture and docs",
+    "Added current endpoints/extractors list to ARCHITEKTUR_OVERVIEW_AR.md",
+    "Clarified service path to engine/rule_extractor.py in WORKFLOW_AR.md",
+    "Fixed docs path references to Docs/",
+    "Left README_ALL_AR.md content mostly intact with global fixes"
+  ],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "file": "health.py",
+      "func": "healthz"
+    },
+    {
+      "method": "POST",
+      "path": "/extract",
+      "file": "contracts_api.py",
+      "func": "extract"
+    }
+  ],
+  "extractors": [
+    "dates.py",
+    "money.py",
+    "parties.py"
+  ]
+}

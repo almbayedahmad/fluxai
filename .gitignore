@@ -1,0 +1,31 @@
+﻿# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Logs & temp
+*.log
+*.tmp
+*.bak
+
+# Mermaid raw artifacts
+*.raw.mmd
+*.raw.svg
+*.raw.png
+
+# Node tools (local mermaid tools)
+tools/mermaid/node_modules/
+tools/mermaid/package-lock.json
+
+# Envs
+.env
+.env.*
+.venv/
+venv/
+
+# IDE
+.vscode/
