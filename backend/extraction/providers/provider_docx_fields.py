@@ -12,8 +12,8 @@ def run(docx_bytes: bytes) -> Dict[str, Any]:
         "debug": {"provider": "docx_fields"},
     }
     try:
-        from app.services.aggregator import aggregate
-        from app.services.docx_reader import read_docx_bytes
+        from backend.services.aggregator import aggregate
+        from backend.services.docx_reader import read_docx_bytes
 
         content = read_docx_bytes(docx_bytes)
         fields, prov, dbg = aggregate(content)
@@ -23,3 +23,4 @@ def run(docx_bytes: bytes) -> Dict[str, Any]:
     except Exception as e:
         out["debug"]["fallback_error"] = str(e)
     return out
+
